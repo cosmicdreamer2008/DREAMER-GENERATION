@@ -1,0 +1,161 @@
+import React, { useState, useEffect } from 'react';
+
+// Main App component
+const App = () => {
+  const [showWelcomeScreen, setShowWelcomeScreen] = useState(true);
+
+  // Effect to hide the welcome screen after a delay
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setShowWelcomeScreen(false);
+    }, 3000); // Display welcome message for 3 seconds
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-purple-600 to-blue-500 text-white flex items-center justify-center p-4">
+      {showWelcomeScreen ? <WelcomeScreen /> : <MainApp />}
+    </div>
+  );
+};
+
+// Welcome Screen component
+const WelcomeScreen = () => {
+  return (
+    <div className="text-center text-4xl md:text-5xl font-extrabold animate-fade-in-up">
+      <p>Get ready to dive into a world of imagination</p>
+    </div>
+  );
+};
+
+// Main Application component
+const MainApp = () => {
+  const [startingStatement, setStartingStatement] = useState('');
+  const [generatedComposition, setGeneratedComposition] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  // Function to call the Gemini API for text generation
+  const generateComposition = async () => {
+    if (!startingStatement.trim()) {
+      setError('Please enter a starting statement to generate a composition.');
+      return;
+    }
+
+    setIsLoading(true);
+    setError('');
+    setGeneratedComposition('');
+
+    let chatHistory = [];
+    chatHistory.push({ role: "user", parts: [{ text: `Generate a creative and imaginative composition based on the following starting statement: "${startingStatement}"` }] });
+
+    const payload = { contents: chatHistory };
+    const apiKey = ""; // Canvas will automatically provide the API key at runtime
+    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+    try {
+      // Implement exponential backoff for API calls
+      let response;
+      let retries = 0;
+      const maxRetries = 5;
+      const baseDelay = 1000; // 1 second
+
+      while (retries < maxRetries) {
+        response = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (response.ok) {
+          break; // Success, exit loop
+        } else if (response.status === 429) { // Too Many Requests
+          const delay = baseDelay * Math.pow(2, retries) + Math.random() * 1000; // Exponential backoff with jitter
+          console.warn(`Rate limit hit. Retrying in ${delay / 1000} seconds...`);
+          await new Promise(resolve => setTimeout(resolve, delay));
+          retries++;
+        } else {
+          // Other errors, throw immediately
+          const errorData = await response.json();
+          throw new Error(`API Error: ${response.status} - ${errorData.error.message || response.statusText}`);
+        }
+      }
+
+      if (!response.ok) {
+        throw new Error('Failed to generate composition after multiple retries.');
+      }
+
+      const result = await response.json();
+
+      if (result.candidates && result.candidates.length > 0 &&
+          result.candidates[0].content && result.candidates[0].content.parts &&
+          result.candidates[0].content.parts.length > 0) {
+        const text = result.candidates[0].content.parts[0].text;
+        setGeneratedComposition(text);
+      } else {
+        setError('Could not generate composition. Please try again.');
+        console.error('Unexpected API response structure:', result);
+      }
+    } catch (err) {
+      console.error('Error generating composition:', err);
+      setError(`Failed to generate composition: ${err.message}`);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="w-full max-w-2xl bg-white bg-opacity-20 backdrop-filter backdrop-blur-lg rounded-xl shadow-2xl p-6 md:p-8 flex flex-col items-center">
+      <h1 className="text-4xl md:text-5xl font-bold mb-6 text-center text-white">
+        ✨ Rizzy AI <span role="img" aria-label="smiley face emoji">😊</span>
+      </h1>
+
+      <div className="w-full mb-4">
+        <label htmlFor="statement" className="block text-lg font-medium mb-2 text-white">
+          Enter your starting statement:
+        </label>
+        <textarea
+          id="statement"
+          className="w-full p-3 rounded-lg border-2 border-purple-300 focus:border-purple-500 focus:ring focus:ring-purple-500 focus:ring-opacity-50 text-gray-800 bg-white bg-opacity-90 resize-y min-h-[100px]"
+          value={startingStatement}
+          onChange={(e) => setStartingStatement(e.target.value)}
+          placeholder="e.g., 'A lone star blinked in the vast darkness...'"
+          rows="4"
+        ></textarea>
+      </div>
+
+      <button
+        onClick={generateComposition}
+        className="bg-purple-700 hover:bg-purple-800 text-white font-bold py-3 px-6 rounded-full shadow-lg transform transition duration-300 ease-in-out hover:scale-105 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-opacity-75 mb-6 disabled:opacity-50 disabled:cursor-not-allowed"
+        disabled={isLoading}
+      >
+        {isLoading ? (
+          <div className="flex items-center">
+            <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            Generating...
+          </div>
+        ) : (
+          'Generate Composition'
+        )}
+      </button>
+
+      {error && (
+        <div className="bg-red-500 bg-opacity-80 text-white p-3 rounded-lg w-full text-center mb-4 shadow-md">
+          {error}
+        </div>
+      )}
+
+      {generatedComposition && (
+        <div className="w-full bg-white bg-opacity-10 p-5 rounded-lg shadow-inner border border-purple-300">
+          <h2 className="text-2xl font-semibold mb-3 text-white">Your Composition:</h2>
+          <p className="text-white leading-relaxed whitespace-pre-wrap">{generatedComposition}</p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default App;
